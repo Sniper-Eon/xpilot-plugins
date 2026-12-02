@@ -86,9 +86,11 @@ def update(gps, now_mono_ns: int) -> None:
   speed_kph = max(0.0, min(MAX_SPEED_KPH, float(getattr(gps, "speed", 0.0) or 0.0) * 3.6))
   bearing = float(getattr(gps, "bearingDeg", 0.0) or 0.0) % 360.0
   _state["wgs"] = (lat, lon)
+  # GPS_STAMP_ARRIVAL：接收机 UTC 比系统时钟慢 1~2 秒，用它当观测时间会让 App
+  # 以为定位很旧。这里用"收到时刻"作观测时间，报文 UTC 仅用于有效性判断。
   _state.update(lat=glat, lon=glon, accuracy=max(MIN_ACCURACY_M, min(MAX_ACCURACY_M, acc)),
-                speed_kph=speed_kph, bearing=bearing, stamp_ms=stamp,
-                mono_ns=int(now_mono_ns), valid=True)
+                speed_kph=speed_kph, bearing=bearing, stamp_ms=int(now_wall_ms),
+                gps_utc_ms=stamp, mono_ns=int(now_mono_ns), valid=True)
 
 
 def issue_flags(gps) -> bool:

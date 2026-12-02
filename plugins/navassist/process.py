@@ -82,6 +82,14 @@ def healthy(sm, names, now_ns, limit_ns=250_000_000):
   return all(sm.seen[n] and sm.alive[n] and sm.valid[n] and 0 <= now_ns-sm.logMonoTime[n] <= limit_ns for n in names)
 
 
+def _start_intent_udp():
+  try:
+    from . import intent_udp
+    intent_udp.start()
+  except Exception:
+    pass
+
+
 def main():
   params = plugins.view(Params())
   settings = read_settings(params)
@@ -170,6 +178,43 @@ def main():
         lat_diag['yawSrc'] = _yaw_src
       except Exception:
         pass
+      _start_intent_udp()
+      # SIDE_COMPARE：每秒记录 0x5D9 五路 + 手机视觉侧向距离 + 车道几何，供事后比对
+      try:
+        import time as _t2, json as _j2, os as _o2
+        _sec = int(_t2.monotonic())
+        if globals().get('_side_csv_sec') != _sec:
+          globals()['_side_csv_sec'] = _sec
+          from . import intent_udp as _iu3
+          _tg = _iu3.targets()
+          _side = {}
+          try:
+            with open('/dev/shm/phone_side_vehicles.json') as _sf:
+              _side = _j2.load(_sf)
+          except Exception:
+            _side = {}
+          _nav = result.get('nav') or {}
+          _topo = result.get('topology') or {}
+          _row = [
+            '%.1f' % (now / 1e9 if now > 1e12 else now),
+            '%.1f' % (float(getattr(cs, 'vEgo', 0.0) or 0.0) * 3.6),
+            '%.2f' % float(_nav.get('laneWidthM') or 0.0) if _nav.get('laneWidthM') else '-',
+            '%.2f' % float(_nav.get('offsetM') or 0.0) if _nav.get('offsetM') is not None else '-',
+            str(_topo.get('leftNeighborExists')),
+            str(_topo.get('rightNeighborExists')),
+            ('%.1f' % float((_side.get('left') or {}).get('distance_m'))) if (_side.get('left') or {}).get('distance_m') else '-',
+            ('%.1f' % float((_side.get('right') or {}).get('distance_m'))) if (_side.get('right') or {}).get('distance_m') else '-',
+            str(_iu3.intent()),
+            '|'.join('%d:%s' % (k, _tg[k]) for k in sorted(_tg)),
+          ]
+          _hdr = not _o2.path.exists('/data/log/side_compare.csv')
+          with open('/data/log/side_compare.csv', 'a') as _cf:
+            if _hdr:
+              _cf.write('uptime_s,v_kph,lane_w,c0,left_lane,right_lane,vis_left_m,vis_right_m,car_intent,targets\n')
+            _cf.write(','.join(_row) + '\n')
+      except Exception:
+        pass
+
       result = runtime.tick(store.current(now), model, int(sm.logMonoTime['modelV2']), cs, cc, now,
         can_list=can_batches(messaging.drain_sock(can_socket)), vehicle_fresh=vehicle_fresh,
         left_phone=bool(phone_sides and phone_sides[0].blocked), right_phone=bool(phone_sides and phone_sides[1].blocked),
@@ -180,6 +225,41 @@ def main():
         lane_sigma_m=gpsfeed.accuracy_m(now),
         yaw_rate_dps=_yaw_dps, bearing_deg=lat_diag.get('bearing'),
         route_bearing=lat_diag.get('route_bearing'))
+      # CAR_INTENT_LC：车端自己的变道意图（0x24A behaviorType 2/3）
+      # 条件：辅助激活、无驾驶员干预、ALC 允许该方向、意图新鲜、车速>30
+      # 作用：没有导航请求时，替车端打灯完成它想要的变道（不依赖手机导航）
+      try:
+        _oi2 = result.get('oem') or {}
+        _nav_i = result.get('nav') or {}
+        _ci = int(_nav_i.get('carIntent', -1))
+        _cif = _ci >= 0
+        if not _cif:
+          try:
+            from . import intent_udp as _iu
+            _ci = int(_iu.intent())
+            _cif = _ci >= 0
+          except Exception:
+            pass
+        if not _cif:                      # 退回本车 CAN（多数车是空壳，兼容用）
+          _ci = int(_oi2.get('visualIntent', -1))
+          _cif = bool(_oi2.get('visualIntentFresh'))
+        _ii = result.get('intent') or {}
+        _alc = int(_oi2.get('alcState', -1))
+        _alc_ok = bool(_oi2.get('alcFresh'))
+        _v = float(getattr(cs, 'vEgo', 0.0) or 0.0) * 3.6
+        _clean = (not bool(getattr(cs, 'leftBlinker', False)) and not bool(getattr(cs, 'rightBlinker', False))
+                  and not bool(getattr(cs, 'steeringPressed', False)) and not bool(getattr(cs, 'brakePressed', False))
+                  and not bool(getattr(cs, 'gasPressed', False)))
+        if (_cif and _ci in (2, 3) and not bool(_ii.get('signalRequested')) and _clean
+            and bool(getattr(cc, 'latActive', False)) and _v >= 30.0):
+          _side = 'left' if _ci == 2 else 'right'
+          _allowed = (not _alc_ok) or (_side == 'left' and _alc == 6) or (_side == 'right' and _alc == 7) or _alc == 8
+          if _allowed:
+            result['intent'] = dict(_ii, signalRequested=True, direction=_side,
+                                    reason='carIntent', laneChangeAllowed=True, signalPurpose='carIntent')
+            result['carIntentLc'] = _side
+      except Exception:
+        pass
       try:
         _i = result['intent']
         _n = result['nav']
@@ -230,6 +310,34 @@ def main():
                 _lamp = _jl.load(_lf)
             except Exception:
               _lamp = {}
+            try:
+              _oi = result.get('oem') or {}
+              _iv = -1
+              _ivf = False
+              try:
+                from . import intent_udp as _iu2
+                _iv = int(_iu2.intent())
+                _ivf = _iv >= 0
+              except Exception:
+                _ivf = False
+              if not _ivf:
+                _iv = int(_oi.get('visualIntent', -1))
+                _ivf = bool(_oi.get('visualIntentFresh'))
+              _car_dir = ('L' if _iv == 2 else 'R' if _iv == 3 else 'none' if _iv == 0 else
+                          ('-' if _iv < 0 else str(_iv))) if _ivf else '-'
+              _req = result.get('intent') or {}
+              _req_dir = 'L' if _req.get('direction') == 'left' else 'R' if _req.get('direction') == 'right' else '-'
+              if _car_dir in ('L', 'R') and _req_dir in ('L', 'R'):
+                _cmp = 'agr' if _car_dir == _req_dir else 'dis'   # 车端与导航请求 一致/相反
+              elif _car_dir in ('L', 'R'):
+                _cmp = 'car'   # 车端有意图，我们没请求
+              elif _req_dir in ('L', 'R'):
+                _cmp = 'our'   # 我们请求，车端无意图
+              else:
+                _cmp = '-'
+              _intent_txt = '%s/%s/%s' % (_car_dir, _req_dir, _cmp)
+            except Exception:
+              _intent_txt = '-'
             _flags = ('B' if getattr(cs, 'brakePressed', False) else '-') + \
                      ('G' if getattr(cs, 'gasPressed', False) else '-') + \
                      ('S' if getattr(cs, 'steeringPressed', False) else '-')
@@ -349,7 +457,7 @@ def main():
                 _ll_txt = '%.6f,%.6f' % (float(lat_diag['lat']), float(lat_diag['lon']))
             except Exception:
               _yaw_txt, _hdg_txt, _rte_txt, _ll_txt = '-', '-', '-', '-'
-            _f.write('%.1f v=%d lk=%d ra=%d %-12s ev=%d d=%6.0f ve=%4.1f lanes=%d rec=%d%s ego=%d/%d abs=%s/%s old=%s vis=%s | sig=%d %-5s %-20s tgt=%-2d | blink=%d/%d lat=%d lcs=%s | ovt=%s | road=%s spd=%s edge=%s est=%s off=%s geo=%s alc=%s gps=%s | %s blk=%s lamp=%s/%s | fnav=%s yaw=%s hdg=%s rte=%s dr=%s side=%s ll=%s v3=%s\n' % (
+            _f.write('%.1f v=%d lk=%d ra=%d %-12s ev=%d d=%6.0f ve=%4.1f lanes=%d rec=%d%s ego=%d/%d abs=%s/%s old=%s vis=%s | sig=%d %-5s %-20s tgt=%-2d | blink=%d/%d lat=%d lcs=%s | ovt=%s | road=%s spd=%s edge=%s est=%s off=%s geo=%s alc=%s gps=%s | %s blk=%s lamp=%s/%s | fnav=%s yaw=%s hdg=%s rte=%s dr=%s side=%s ll=%s v3=%s intent=%s\n' % (
               _t.monotonic(), _key[0], _key[1], _key[2], _key[3], _key[4], _key[5], _key[6],
               _key[7], _key[8], _recset, _key[9], _key[10],
               '-' if _abs is None else _abs, _abs_src, _old, _vis,
@@ -357,7 +465,7 @@ def main():
               '%s/%s' % (_ovt.get('state', '-'), _ovt.get('reason', '-')),
               _road, _spd, _edge, _est, _off, _geo_txt, _alc_txt, _gps_txt,
               _flags, _blk, _lamp.get('reason', '-'), _lamp.get('framesBuilt', '-'),
-              _fnav, _yaw_txt, _hdg_txt, _rte_txt, _dr, _side, _ll_txt, _v3_txt))
+              _fnav, _yaw_txt, _hdg_txt, _rte_txt, _dr, _side, _ll_txt, _v3_txt, _intent_txt))
       except Exception:
         pass
       try:

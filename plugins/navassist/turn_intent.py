@@ -50,6 +50,7 @@ class NavTurnSignalCoordinator:
   TURN_CLEAR_STABLE_NS = 500_000_000
   MANEUVER_DIRECTIONS = {
     "slightLeft": LaneIntentDirection.left,
+    "keepLeft": LaneIntentDirection.left,
     "turnLeft": LaneIntentDirection.left,
     "sharpLeft": LaneIntentDirection.left,
     "uTurnLeft": LaneIntentDirection.left,
@@ -57,6 +58,7 @@ class NavTurnSignalCoordinator:
     "rampLeft": LaneIntentDirection.left,
     "mergeLeft": LaneIntentDirection.left,
     "slightRight": LaneIntentDirection.right,
+    "keepRight": LaneIntentDirection.right,
     "turnRight": LaneIntentDirection.right,
     "sharpRight": LaneIntentDirection.right,
     "uTurnRight": LaneIntentDirection.right,
@@ -176,8 +178,16 @@ class NavTurnSignalCoordinator:
         # 否则每换一个导航 step 就会把灯掐灭再点亮。
         # 只有方向一致才沿用旧方向；方向变了必须切到新方向，否则会出现
         # 「左转却亮右灯」的情况。
-        # 完成保持已关闭：转弯过程中不再沿用旧灯，事件变化即释放（车端会在转弯中自行保持）。
-        return self._reset("turnChanged")
+        # TURN_KEY_HOLD：同一条路线、同一方向时，事件号变化只更新 key，不灭灯。
+        # 高德每次刷新导航事件都会换事件号，旧逻辑因此每 1-2 秒灭灯再点灯（灯闪）。
+        if direction == self._active_direction and direction is not LaneIntentDirection.none:
+          self._active_key = event_key
+        elif (direction is LaneIntentDirection.none
+              and plan.valid and float(plan.distance_m) >= 0.0
+              and now_ns - self._active_since_ns <= 1_000_000_000):
+          self._active_key = event_key          # 路口瞬间方向短暂变 none：1 秒内不灭灯
+        else:
+          return self._reset("turnChanged")
         same_direction = direction == self._active_direction
         # 新机动是「明确的反方向」时立刻切换，不能走完成保持：
         # 否则上一次转弯的 _completion_hold 会把下一个右转一直压住。

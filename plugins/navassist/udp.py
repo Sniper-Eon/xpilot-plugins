@@ -144,6 +144,13 @@ class NavAssistUDPServer:
       _telemetry = gpsfeed.telemetry(time.monotonic_ns())
       if _telemetry is not None:
         _ack["vehicleTelemetry"] = _telemetry
+        try:
+          import json as _j, os as _o
+          with open('/dev/shm/c3_telemetry.json.tmp', 'w') as _f:
+            _j.dump(_telemetry, _f)
+          _o.replace('/dev/shm/c3_telemetry.json.tmp', '/dev/shm/c3_telemetry.json')
+        except Exception:
+          pass
       acknowledgement = json.dumps(_ack, separators=(",", ":")).encode()
       try:
         self._socket.sendto(acknowledgement, address)

@@ -127,6 +127,7 @@ LDW_LEFT_WARNING_SEVERE = 3
 LDW_RIGHT_WARNING_SEVERE = 4
 LDW_SNA = 5
 
+ADDRESS_VISUAL_DEBUG = 0x24A   # DAS_visualDebug：bit56-57 = behaviorType（2 左 / 3 右）
 ADDRESS_DAS_STATUS = 0x39B
 ADDRESS_DAS_STATUS_CH = 0x399
 ADDRESS_UI_MAP_DATA = 0x238
@@ -158,6 +159,8 @@ class OemLaneSignals:
     self.seen_alc: bool = False
     self.seen_map: bool = False
     self._alc_ns: int = -1
+    self.visual_intent: int = -1
+    self._intent_ns: int = 0
     self._alc_ch_ns: int = -1
     self._map_ns: int = -1
 
@@ -187,6 +190,9 @@ class OemLaneSignals:
         elif address == ADDRESS_DAS_STATUS_CH:
           self.alc_state_ch = _le_bits(data, 46, 5)
           self._alc_ch_ns = _mono_time
+        elif address == ADDRESS_VISUAL_DEBUG:
+          self.visual_intent = _le_bits(data, 56, 2)
+          self._intent_ns = _mono_time
         elif address == ADDRESS_UI_MAP_DATA:
           self.reject_left_lane = bool(_le_bits(data, 40, 1))
           self.reject_right_lane = bool(_le_bits(data, 41, 1))
@@ -251,7 +257,18 @@ class OemLaneSignals:
     now = time.monotonic_ns() if now_ns is None else int(now_ns)
     alc_fresh = self._fresh(self._alc_ns, ALC_STALE_NS, now)
     map_fresh = self._fresh(self._map_ns, MAP_STALE_NS, now)
+    intent_fresh = bool(self._intent_ns and (now_ns is None or now_ns - self._intent_ns <= 400_000_000))
+    _lc_in = alc_fresh and self.alc_state in (ALC_IN_PROGRESS_L, ALC_IN_PROGRESS_R)
+    _lc_side = ('left' if _lc_in and self.alc_state == ALC_IN_PROGRESS_L else
+                'right' if _lc_in and self.alc_state == ALC_IN_PROGRESS_R else None)
+    _type_block = alc_fresh and self.alc_state in (ALC_BLOCKED_LANE_TYPE_L, ALC_BLOCKED_LANE_TYPE_R)
     return {
+      "alcInProgress": bool(_lc_in),
+      "alcInProgressSide": _lc_side,
+      "alcLaneTypeBlockSide": ('left' if _type_block and self.alc_state == ALC_BLOCKED_LANE_TYPE_L else
+                               'right' if _type_block and self.alc_state == ALC_BLOCKED_LANE_TYPE_R else None),
+      "visualIntent": int(self.visual_intent),
+      "visualIntentFresh": intent_fresh,
       "alcState": int(self.alc_state),
       "alcName": ALC_NAMES.get(self.alc_state, f"UNKNOWN({self.alc_state})"),
       "alcFresh": alc_fresh,

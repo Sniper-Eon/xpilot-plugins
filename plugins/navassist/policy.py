@@ -73,6 +73,9 @@ class NavLanePolicy:
     # replace native SP admission for the driver's own lamp. Explicit OEM veto
     # remains independent of the aggregate's two-frame confirmation.
     blocked = bool(oem.get(side+'ExplicitBlock'))
+    if navigation and side in ('left', 'right'):
+      blocked |= topology.get('laneMarking'+side.title()) == 1
+      blocked |= topology.get(side+'RoadEdge') is True
     blocked |= bool(oem.get(side+'Blocked')) and (navigation or not phone_only)
     blocked |= bool(oem.get(side+'AvailabilityBlock')) and not bool(topology.get('valid'))
     if navigation and self._phone.enabled and self._phone_states is not None and side in ('left', 'right'):

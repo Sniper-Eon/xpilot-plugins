@@ -1,0 +1,154 @@
+{
+  "tag": "c3-current-20261202-210905",
+  "captured_unix": 1796217208.033882,
+  "purpose": "Exact running C3 application, installed plugins and paired H7 firmware snapshot. No default-branch/store activation changes.",
+  "controller_development_commit": "803ce59ae675cc291035937f6bdadcd31750e9ca",
+  "device_source_parent": "a0c4486247f156f06ac7d0561bdcf4c69a69db60",
+  "controller_sha256": "fee89c44ea84e7afa7498e30cf0a5c67dea38f89a2c31ffc39b3236d6de16072",
+  "h7_firmware": {
+    "version": "DEV-f86e199e-DEBUG",
+    "image_sha256": "245f039afb6c2c5cb163f6968b415a1fce19d4ef038739b057ec032131ebf71d",
+    "image_signature_prefix": "8279bd3f6654239c",
+    "exclusive_signature_verified_at": "2026-12-02T18:15:00+08:00",
+    "new_flash_for_this_snapshot": false
+  },
+  "host_files": 4177,
+  "installed_plugins": [
+    {
+      "id": "ambient_light",
+      "version": "1.1.0"
+    },
+    {
+      "id": "auto_speed",
+      "version": "1.3.0"
+    },
+    {
+      "id": "blendful",
+      "version": "0.2.0"
+    },
+    {
+      "id": "blindspot_edges",
+      "version": "1.0.2"
+    },
+    {
+      "id": "bms",
+      "version": "1.1.0"
+    },
+    {
+      "id": "car_tile",
+      "version": "1.0.3"
+    },
+    {
+      "id": "clock_tile",
+      "version": "1.0.3"
+    },
+    {
+      "id": "cruise_settings",
+      "version": "0.1.0"
+    },
+    {
+      "id": "external_compute",
+      "version": "1.0.3"
+    },
+    {
+      "id": "ip_tile",
+      "version": "1.0.3"
+    },
+    {
+      "id": "lang_zh_chs",
+      "version": "1.0.0"
+    },
+    {
+      "id": "lead_card",
+      "version": "1.0.3"
+    },
+    {
+      "id": "mads_settings",
+      "version": "0.1.1"
+    },
+    {
+      "id": "map_tile",
+      "version": "1.0.3"
+    },
+    {
+      "id": "nav_lane_change",
+      "version": "0.4.1"
+    },
+    {
+      "id": "navassist",
+      "version": "2.4.5-route-actions1"
+    },
+    {
+      "id": "op_models",
+      "version": "1.0.1"
+    },
+    {
+      "id": "phone_vision",
+      "version": "1.2.1"
+    },
+    {
+      "id": "speed_card",
+      "version": "1.0.3"
+    },
+    {
+      "id": "speed_limit_card",
+      "version": "1.0.3"
+    },
+    {
+      "id": "tesla_mixed_control",
+      "version": "1.2.0"
+    },
+    {
+      "id": "tn_long",
+      "version": "1.1.0"
+    },
+    {
+      "id": "traffic_light",
+      "version": "1.1.0"
+    },
+    {
+      "id": "turn_lane_settings",
+      "version": "1.0.0"
+    },
+    {
+      "id": "zh_cn",
+      "version": "1.1.11"
+    }
+  ],
+  "plugin_files": 254,
+  "submodules": [
+    " e7396e76dadbb49e374d4b664ff6bbb43a39bcb0 msgq_repo (heads/master)",
+    " 03cac2d30e111e0689c0429cb8c1fe6cb5a905af openpilot/sunnypilot/neural_network_data (heads/master)",
+    " 28d4a7f69e80e1c3e0d24ca0733d7daeaeade3d0 rednose_repo (28d4a7f)",
+    " 92b742f711c7d216fd3ed7a46a30a959e3c43bd4 tinygrad_repo (v0.4.0-14119-g92b742f71)"
+  ],
+  "archives": {
+    "xpilot-full-source.tar.gz": {
+      "size": 906731959,
+      "sha256": "c2473958bf2c12b7e0649e650a5d3e60936cb13f5b3a270c919f5885642a239f"
+    },
+    "xpilot-installed-plugins.tar.gz": {
+      "size": 17348066,
+      "sha256": "ca1d94a443f395b8e98a6f3ee68aa03cf555dcab4cdace575813ce2d65b4bf8c"
+    },
+    "panda-h7-current.tar.gz": {
+      "size": 31738,
+      "sha256": "72927d46ae30b5249088059d50005f56eee8e12dfda5f06e8fd787d647af4f75"
+    }
+  },
+  "excluded_private_state": [
+    "driving logs",
+    "device keys",
+    "pairing secrets",
+    "Params",
+    "plugin .params/.data",
+    "captures",
+    "backup copies"
+  ],
+  "validation": {
+    "device_autopark_cruise_contract_tests": 11,
+    "device_test_rc": 0,
+    "parked_activation": "PASS at 2026-12-02 18:15 Asia/Shanghai",
+    "latest_user_feedback": "User accepted the modified version on 2026-12-02; no new driving-log acceptance audit performed by this snapshot task."
+  }
+}

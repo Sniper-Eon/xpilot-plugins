@@ -13,8 +13,8 @@ MAX_BODY_BYTES = 64 * 1024
 MAX_VALID_FOR_MS = 2_000
 MIN_VALID_FOR_MS = 100
 MAX_SOURCE_AGE_MS = 2_000
-SOURCE_DELIVERY_GRACE_MS = 500
-MAX_SOURCE_FUTURE_SKEW_MS = 1_000
+SOURCE_DELIVERY_GRACE_MS = 1_500
+MAX_SOURCE_FUTURE_SKEW_MS = 5_000
 MAX_LANES = 16
 MAX_SESSION_ID_LENGTH = 64
 MAX_ROAD_NAME_LENGTH = 256
@@ -52,7 +52,7 @@ LANE_ACTION_BITS = {
 TOP_LEVEL_KEYS = frozenset((
   "schemaVersion", "messageType", "sessionId", "sequence", "routeRevision", "maneuverEventId", "sourcePlatform",
   "sourceWallTimeMs", "validForMs", "navigationMode", "routeActive", "routeMatched", "gpsWeak",
-  "coordinateSystem", "location", "guidance", "lanes",
+  "coordinateSystem", "location", "guidance", "lanes", "carIntent",
 ))
 LOCATION_KEYS = frozenset((
   "latitude", "longitude", "accuracyM", "bearingDeg", "speedKph", "observedAtMs", "currentStepIndex",
@@ -129,6 +129,7 @@ class NavAssistSnapshot:
   route_notice_observed_at_ms: int = 0
   turn_signal_hold: bool = False
   turn_signal_countdown_s: int = -1
+  car_intent: int = -1
 
 
 @dataclass(frozen=True)
@@ -281,6 +282,11 @@ def parse_snapshot(body: bytes) -> NavAssistSnapshot:
   lane_guidance_present = isinstance(top.get("lanes"), dict)
   location = _object(top.get("location", {}), "location", LOCATION_KEYS)
   guidance = _object(top.get("guidance", {}), "guidance", GUIDANCE_KEYS)
+  _car_intent = top.get("carIntent")
+  if _car_intent is None:
+    _car_intent = -1
+  elif not isinstance(_car_intent, int) or isinstance(_car_intent, bool) or not (0 <= _car_intent <= 3):
+    _reject("malformed", "carIntent must be an integer in [0, 3]")
   lane_block = _object(top.get("lanes", {}), "lanes", LANES_KEYS)
   lane_items = lane_block.get("items", []) if lane_guidance_present else []
   lane_total_count = _optional_integer(lane_block, "totalCount", 1, MAX_LANES) if lane_guidance_present else -1
@@ -357,6 +363,7 @@ def parse_snapshot(body: bytes) -> NavAssistSnapshot:
     route_notice_observed_at_ms=_optional_integer(guidance, "routeNoticeObservedAtMs", 0, 2**63-1, default=0),
     turn_signal_hold=_optional_boolean(guidance, "turnSignalHold"),
     turn_signal_countdown_s=_optional_integer(guidance, "turnSignalCountdownS", 0, 3600),
+    car_intent=int(_car_intent),
     road_class=_optional_integer(guidance, "roadClass", 0, 10),
     road_type=_documented_road_type(guidance),
     current_road=_optional_road_name(guidance, "currentRoad"),

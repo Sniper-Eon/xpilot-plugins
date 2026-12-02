@@ -42,6 +42,7 @@ USER_ROAD_WHITELIST = ("桂丹路", "禅西大道")
 FREEWAY_KINDS = frozenset(("expressway", "urban_expressway"))
 VALID_HOLD_NS = 1_500_000_000
 _valid_hold = 0
+_valid_hold_key = None
 
 
 def road_kind(road_class, road_type, *, road_name="", speed_kph=0.0,
@@ -61,10 +62,13 @@ def road_kind(road_class, road_type, *, road_name="", speed_kph=0.0,
 
 def build(current, now_ns: int, *, oem_nav_route_active: bool = False) -> dict:
   """Control-valid only for a fresh, matched realtime Android/iOS route with guidance."""
+  global _valid_hold, _valid_hold_key
   if current is None:
+    _valid_hold, _valid_hold_key = 0, None
     return empty_state()
   from .cpnav import CPStore
   if isinstance(current, CPStore):
+    _valid_hold, _valid_hold_key = 0, None
     return current.normalized(now_ns)
   snapshot = current.snapshot
   stale = current.is_stale(now_ns)
@@ -83,7 +87,8 @@ def build(current, now_ns: int, *, oem_nav_route_active: bool = False) -> dict:
   # baseline, a fresh matched snapshot keeps turn-only guidance available.
   # Lane/slowdown validity below still requires recent guidance and positioning.
   guidance_known = snapshot.guidance_present and guidance_age >= 0
-  linked = bool(not stale and control_source_valid and guidance_known and snapshot.location_present)
+  linked = bool(not stale and control_source_valid and snapshot.route_active and snapshot.route_matched
+                and guidance_known and snapshot.location_present)
   valid = bool(not stale and control_source_valid and snapshot.route_active and snapshot.route_matched
                and snapshot.location_present and guidance_valid and not snapshot.gps_weak and phone_observations_valid)
   if stale:
@@ -102,15 +107,16 @@ def build(current, now_ns: int, *, oem_nav_route_active: bool = False) -> dict:
     reason = "phoneLocalization"
   else:
     reason = "none"
-  global _valid_hold
+  # Only transient quality loss in this same live event may use the short hold.
+  # Withdrawal, missing/future guidance, route changes and source loss revoke it.
+  hold_key = (snapshot.source_platform, snapshot.session_id, snapshot.route_revision,
+              snapshot.maneuver_event_id)
   if valid:
-    _valid_hold = now_ns
-  elif not stale and _valid_hold and 0 <= now_ns - _valid_hold <= VALID_HOLD_NS:
-    valid = True
-    if reason != "stale":
-      reason = "none"
-  elif not stale:
-    _valid_hold = 0
+    _valid_hold, _valid_hold_key = now_ns, hold_key
+  elif linked and _valid_hold_key == hold_key and 0 <= now_ns - _valid_hold <= VALID_HOLD_NS:
+    valid, reason = True, "none"
+  else:
+    _valid_hold, _valid_hold_key = 0, None
   lanes = []
   if lane_valid:
     for lane in snapshot.lanes:
@@ -121,6 +127,7 @@ def build(current, now_ns: int, *, oem_nav_route_active: bool = False) -> dict:
     "maneuver": snapshot.maneuver, "distanceM": snapshot.maneuver_distance_m,
     "nextManeuver": snapshot.next_maneuver, "nextDistanceM": snapshot.next_maneuver_distance_m,
     "lanes": lanes, "laneTotalCount": snapshot.lane_total_count,
+    "carIntent": int(getattr(snapshot, "car_intent", -1)),
     "sessionId": snapshot.session_id, "routeRevision": snapshot.route_revision,
     "maneuverEventId": snapshot.maneuver_event_id, "sequence": snapshot.sequence,
     "sourceWallTimeMs": snapshot.source_wall_time_ms, "ageMs": current.age_ms(now_ns),

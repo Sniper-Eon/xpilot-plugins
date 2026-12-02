@@ -30,12 +30,21 @@ PLAN_LANES_HOLD_S = 30.0
 from .topology import from_model
 
 
+def _lc_state_alc(runtime, meta, now_ns):
+  st = str(getattr(meta, 'laneChangeState', 'off')) if meta is not None else 'off'
+  if now_ns < getattr(runtime, '_alc_lc_until', 0) and st in ('off', '', 'none', 'None'):
+    return 'starting'
+  return st
+
+
 class NavigationRuntime:
   def __init__(self, settings):
     self.settings = settings
     self.branch = BranchMatcher()
     self.oem = OemLaneSignals()
     self.blocker = LaneChangeBlocker()
+    self._alc_lc_until = 0          # ALC_IN_PROGRESS_WIRE：车端"变道中"窗口
+    self._alc_type_block = {'left': 0, 'right': 0}
     self.position = AbsolutePosition()
     self.phone_lane = PhoneLaneEvidence()
     self.turns = TurnSignalCoordinator()
@@ -316,7 +325,7 @@ class NavigationRuntime:
         yaw_rate_dps=yaw_rate_dps,
         bearing_deg=bearing_deg,
         route_bearing=route_bearing,
-        lane_change_state=str(getattr(_meta, 'laneChangeState', '')) if _meta is not None else '',
+        lane_change_state=_lc_state_alc(self, _meta, now_ns) if _meta is not None else '',
         lane_change_direction=str(getattr(_meta, 'laneChangeDirection', '')) if _meta is not None else '',
         left_line=_line.get('left') if isinstance(_line, dict) else None,
         right_line=_line.get('right') if isinstance(_line, dict) else None)
@@ -392,8 +401,21 @@ class NavigationRuntime:
         topology['rightNeighborExists'] = bool(_abs_n < _amap_n - 1)
     except Exception:
       pass
+    # ALC_IN_PROGRESS_WIRE：车端说"正在变道(9/10)" → 短时置 starting；26/27 → 该侧拦截
+    try:
+      if oem.get('alcInProgress'):
+        self._alc_lc_until = now_ns + 3_000_000_000
+        topology['alcInProgress'] = oem.get('alcInProgressSide')
+      _tbs = oem.get('alcLaneTypeBlockSide')
+      if _tbs in ('left', 'right'):
+        self._alc_type_block[_tbs] = now_ns + 2_000_000_000
+        topology['alcLaneTypeBlock'] = _tbs
+    except Exception:
+      pass
+
     left_blocked, right_blocked, reasons = self.blocker.update(oem, topology,
-      phone_left=left_phone, phone_right=right_phone,
+      phone_left=left_phone or (now_ns < self._alc_type_block['left']),
+      phone_right=right_phone or (now_ns < self._alc_type_block['right']),
       car_left=bool(getattr(car, 'leftBlindspot', False)),
       car_right=bool(getattr(car, 'rightBlindspot', False)),
       paint_left=_line.get('left') == 1 if _line else False,
@@ -437,7 +459,7 @@ class NavigationRuntime:
       blindspot_left=bool(getattr(car, 'leftBlindspot', False)),
       blindspot_right=bool(getattr(car, 'rightBlindspot', False)),
       lateral_active=bool(vehicle_fresh and getattr(cc, 'latActive', False)),
-      lane_change_state=str(getattr(meta, 'laneChangeState', 'off')))
+      lane_change_state=_lc_state_alc(self, meta, now_ns))
     usable_nav['overtake'] = overtake
     self.last_overtake = overtake
     nav['overtake'] = overtake
